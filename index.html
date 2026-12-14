@@ -864,50 +864,6 @@
   }
   .about__text strong{ color:var(--text); }
 
-  /* AVIS CLIENTS */
-  .testimonials{ overflow:hidden; }
-  .testimonials__eyebrow{
-    text-align:center;
-    justify-content:center;
-    margin-top:8px;
-  }
-  .testimonials__eyebrow b{
-    color:var(--orange);
-    transition:color .2s ease;
-  }
-  .testimonials__eyebrow:hover b,
-  .testimonials__eyebrow b:active{
-    color:var(--yellow);
-  }
-  .testimonials__track-wrap{
-    overflow:hidden;
-    width:100%;
-    -webkit-mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent);
-    mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent);
-  }
-  .testimonials__track{
-    display:flex;
-    gap:24px;
-    width:max-content;
-    animation:testimonials-scroll 34s linear infinite;
-  }
-  .testimonials__track-wrap:hover .testimonials__track{
-    animation-play-state:paused;
-  }
-  .testimonials__card{
-    height:clamp(160px, 30vw, 260px);
-    width:auto;
-    max-width:88vw;
-    flex-shrink:0;
-    border-radius:16px;
-    border:1px solid #4A4436;
-    display:block;
-  }
-  @keyframes testimonials-scroll{
-    from{ transform:translateX(0); }
-    to{ transform:translateX(-50%); }
-  }
-
   /* SERVICES */
   .section.services{
     background:#FFFFFF;
@@ -1890,31 +1846,11 @@
     </div>
   </section>
 
-  <section class="section" id="preuves-rapides" style="padding-top:8px;">
-    <div class="container">
-      <p class="eyebrow testimonials__eyebrow"><b>Ils nous ont fait confiance</b></p>
-    </div>
-
-    <div class="testimonials__track-wrap">
-      <div class="testimonials__track">
-        <img class="testimonials__card" src="/uploads/avis-client-1.jpg" alt="Avis client Zakariya Loutfi, 5 étoiles : très efficace, livraison rapide, je recommande sans hésiter." loading="lazy">
-        <img class="testimonials__card" src="/uploads/avis-client-2.jpg" alt="Avis client ambroisefrad, 5 étoiles : Alexis a parfaitement répondu à ma demande, je recommande." loading="lazy">
-        <img class="testimonials__card" src="/uploads/avis-client-3.jpg" alt="Avis client Housna, 5 étoiles : au-delà du résultat attendu, magnifique tant le contenu que le professionnel." loading="lazy">
-        <img class="testimonials__card" src="/uploads/avis-client-4.jpg" alt="Avis client Patrick_Moreno, 5 étoiles : excellent travail, vidéo de grande qualité, communication fluide, délais respectés." loading="lazy">
-        <!-- Duplication pour un défilement en boucle continue -->
-        <img class="testimonials__card" src="/uploads/avis-client-1.jpg" alt="" aria-hidden="true" loading="lazy">
-        <img class="testimonials__card" src="/uploads/avis-client-2.jpg" alt="" aria-hidden="true" loading="lazy">
-        <img class="testimonials__card" src="/uploads/avis-client-3.jpg" alt="" aria-hidden="true" loading="lazy">
-        <img class="testimonials__card" src="/uploads/avis-client-4.jpg" alt="" aria-hidden="true" loading="lazy">
-      </div>
-    </div>
-  </section>
-
   <div class="divider"></div>
 
   <section class="section services" id="realisations">
     <div class="container">
-      <h2 class="section__heading">Nos réalisations</h2>
+      <h2 class="section__heading">PORTFOLIO</h2>
       <p class="section__intro">Une sélection de projets récents : interviews, motion design, publicités, vidéos YouTube, VSL, Reels Instagram et logos animés.</p>
       <div id="portfolioContent"></div>
       <p id="portfolioEmpty" style="display:none;text-align:center;color:#4A4136;">Impossible de charger le portfolio pour le moment. Réessayez plus tard.</p>
@@ -2341,8 +2277,6 @@
       '.service-detail',
       '.offer-card',
       '.vid-card',
-      '.testimonials__eyebrow',
-      '.testimonials__track-wrap',
       '.clients-marquee',
       '.faq .container > div > div',
       '.contact__panel'
@@ -2593,15 +2527,12 @@
 
     var grid = document.createElement('div');
     grid.className = 'portfolio-videos';
-    var videos = (cat.videos || []).slice(0, 3); // Aperçu : 3 vidéos par catégorie.
+    var videos = (cat.videos || []); // Toutes les vidéos de la catégorie sont affichées.
     videos.forEach(function(url, i){
       var card = buildCard(url, i);
       if (card) grid.appendChild(card);
     });
     section.appendChild(grid);
-    // L'intégralité des vidéos de la catégorie (au-delà de ces 2) est accessible
-    // uniquement via le bouton "Voir des exemples" de la carte correspondante
-    // dans "Nos services", qui ouvre une fenêtre dédiée (voir openServiceModal).
 
     return section;
   }
