@@ -2367,6 +2367,37 @@
   var CAN_HOVER = !!(window.matchMedia && window.matchMedia('(hover:hover) and (pointer:fine)').matches);
   var activeAutoCard = null;
   var scrollObserver = null;
+  var preloadObserver = null;
+  var playerCards = [];
+  // Précharge les lecteurs des cartes proches de l'écran, libère ceux qui s'en éloignent.
+  function getPreloadObserver() {
+    if (!preloadObserver) {
+      preloadObserver = new IntersectionObserver(function(entries){
+        entries.forEach(function(entry){
+          var c = entry.target;
+          if (entry.isIntersecting) { if (c.__preload) c.__preload(); }
+          else { if (c.__unload) c.__unload(); }
+        });
+      }, { rootMargin: '500px 0px' });
+    }
+    return preloadObserver;
+  }
+  // Messages renvoyés par les lecteurs YouTube (prêt / en lecture)
+  window.addEventListener('message', function(e){
+    if (!e.origin || e.origin.indexOf('youtube.com') === -1) return;
+    var d = e.data;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (err) { return; } }
+    if (!d) return;
+    for (var i = 0; i < playerCards.length; i++) {
+      var c = playerCards[i];
+      var f = c.querySelector('iframe');
+      if (!f || f.contentWindow !== e.source) continue;
+      if (d.event === 'onReady') { if (c.__onReady) c.__onReady(); }
+      else if (d.event === 'onStateChange' && d.info === 1) { if (c.__onPlaying) c.__onPlaying(); }
+      else if (d.event === 'infoDelivery' && d.info && d.info.playerState === 1) { if (c.__onPlaying) c.__onPlaying(); }
+      break;
+    }
+  });
   function getScrollObserver() {
     if (!scrollObserver) {
       scrollObserver = new IntersectionObserver(function(entries){
@@ -2440,9 +2471,12 @@
     label.appendChild(extSpan);
     card.appendChild(label);
 
-    // ── Lecteur YouTube (iframe) : création, lecture et pause ──
-    var iframe = null;
-    var wantPlay = false;
+    // ── Lecteur YouTube (iframe) : préchargement, lecture et pause ──
+    // Le lecteur est chargé À L'AVANCE (invisible, muet, en pause) dès que la carte
+    // approche de l'écran. Au survol / à l'affichage, on envoie simplement « play » :
+    // le démarrage est donc quasi instantané.
+    var iframe = null, iframeWrap = null;
+    var ready = false, wantPlay = false, hsTimer = null, fbTimer = null;
 
     function sendCmd(fn){
       if (!iframe || !iframe.contentWindow) return;
@@ -2451,50 +2485,109 @@
       } catch (e) {}
     }
 
-    function createPlayer(muted){
-      if (iframe) return;
+    function reveal(){
+      if (!iframeWrap) return;
+      iframeWrap.style.opacity = '1';
+      iframeWrap.style.pointerEvents = 'auto';
       card.dataset.playing = '1';
-      var iframeWrap = document.createElement('div');
-      iframeWrap.style.cssText = 'position:absolute;inset:0;';
-      iframe = document.createElement('iframe');
-      iframe.src = 'https://www.youtube.com/embed/'+info.id+'?autoplay=1&mute='+(muted ? 1 : 0)+'&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin='+encodeURIComponent(location.origin);
-      iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
-      iframe.allowFullscreen = true;
-      iframe.style.cssText = 'width:100%;height:100%;border:none;';
-      // Si l'utilisateur est déjà parti avant la fin du chargement, on met en pause.
-      iframe.addEventListener('load', function(){
-        setTimeout(function(){
-          try { iframe.contentWindow.postMessage(JSON.stringify({ event:'listening', id:1, channel:'widget' }), '*'); } catch (e) {}
-          if (!wantPlay && card.dataset.manual !== '1') sendCmd('pauseVideo');
-        }, 500);
-      });
-      iframeWrap.appendChild(iframe);
-      poster.appendChild(iframeWrap);
       playCircle.style.display = 'none';
       img.style.filter = 'brightness(.3)';
     }
+
+    function destroyPlayer(){
+      clearInterval(hsTimer); clearTimeout(fbTimer);
+      if (iframeWrap && iframeWrap.parentNode) iframeWrap.parentNode.removeChild(iframeWrap);
+      iframe = null; iframeWrap = null; ready = false;
+      delete card.dataset.playing;
+      playCircle.style.display = 'flex';
+      img.style.filter = 'brightness(.85)';
+    }
+
+    // opts : { autoplay:bool, muted:bool, hidden:bool }
+    function createPlayer(opts){
+      if (iframe) return;
+      ready = false;
+      iframeWrap = document.createElement('div');
+      iframeWrap.style.cssText = 'position:absolute;inset:0;' + (opts.hidden ? 'opacity:0;pointer-events:none;' : '');
+      iframe = document.createElement('iframe');
+      iframe.src = 'https://www.youtube.com/embed/'+info.id+'?autoplay='+(opts.autoplay ? 1 : 0)+'&mute='+(opts.muted ? 1 : 0)+'&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin='+encodeURIComponent(location.origin);
+      iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+      iframe.allowFullscreen = true;
+      iframe.style.cssText = 'width:100%;height:100%;border:none;';
+      // Poignée de main avec l'API YouTube : permet ensuite de piloter play / pause.
+      iframe.addEventListener('load', function(){
+        var tries = 0;
+        clearInterval(hsTimer);
+        hsTimer = setInterval(function(){
+          if (ready || !iframe || ++tries > 12) { clearInterval(hsTimer); return; }
+          try { iframe.contentWindow.postMessage(JSON.stringify({ event:'listening', id:1, channel:'widget' }), '*'); } catch (e) {}
+        }, 300);
+      });
+      iframeWrap.appendChild(iframe);
+      poster.appendChild(iframeWrap);
+      playerCards.push(card);
+      if (!opts.hidden) reveal();
+    }
+
+    // Appelé quand le lecteur répond « prêt »
+    card.__onReady = function(){
+      ready = true;
+      clearInterval(hsTimer); clearTimeout(fbTimer);
+      if (card.dataset.manual === '1') return;
+      if (wantPlay) sendCmd('playVideo'); else sendCmd('pauseVideo');
+    };
+    // Appelé quand la vidéo est réellement en lecture : on affiche alors le lecteur
+    card.__onPlaying = function(){
+      if (wantPlay || card.dataset.manual === '1') reveal();
+      else sendCmd('pauseVideo');
+    };
+
+    // Préchargement (invisible, muet, en pause)
+    card.__preload = function(){
+      if (!iframe) createPlayer({ autoplay:false, muted:true, hidden:true });
+    };
+    // Libère la mémoire quand la carte est loin de l'écran
+    card.__unload = function(){
+      if (iframe && !wantPlay && card.dataset.manual !== '1') destroyPlayer();
+    };
 
     // Lecture automatique (muette : les navigateurs interdisent l'autoplay avec le son)
     function autoPlay(){
       wantPlay = true;
       if (activeAutoCard && activeAutoCard !== card && activeAutoCard.__autoPause) activeAutoCard.__autoPause();
       activeAutoCard = card;
-      if (!iframe) createPlayer(true); else sendCmd('playVideo');
+      if (!iframe) {
+        createPlayer({ autoplay:true, muted:true, hidden:false });
+      } else if (ready) {
+        sendCmd('playVideo');
+      } else {
+        // Plan B : si le lecteur préchargé ne répond pas, on relance en lecture directe.
+        clearTimeout(fbTimer);
+        fbTimer = setTimeout(function(){
+          if (wantPlay && !ready) { destroyPlayer(); createPlayer({ autoplay:true, muted:true, hidden:false }); }
+        }, 3500);
+      }
     }
     function autoPause(){
       wantPlay = false;
+      clearTimeout(fbTimer);
       if (activeAutoCard === card) activeAutoCard = null;
-      if (iframe) sendCmd('pauseVideo');
+      if (iframe && ready) sendCmd('pauseVideo');
     }
     card.__autoPlay = autoPlay;
     card.__autoPause = autoPause;
 
     // ── Clic (ou toucher) → lecture avec le son ──
     card.addEventListener('click', function(){
-      if (iframe) return;
+      if (iframe && iframeWrap && iframeWrap.style.opacity !== '0') return; // clic géré par le lecteur
       card.dataset.manual = '1';
       wantPlay = true;
-      createPlayer(false);
+      if (iframe && ready) {
+        sendCmd('unMute'); sendCmd('playVideo'); reveal();
+      } else {
+        if (iframe) destroyPlayer();
+        createPlayer({ autoplay:true, muted:false, hidden:false });
+      }
     });
 
     // ── Lecture automatique ──
@@ -2507,6 +2600,7 @@
     } else if ('IntersectionObserver' in window) {
       getScrollObserver().observe(card);
     }
+    if ('IntersectionObserver' in window) getPreloadObserver().observe(card);
 
     // Hover: brighten thumbnail + pop play button
     card.addEventListener('mouseenter', function(){
